@@ -2,3 +2,14 @@
 # so this one flag is read explicitly. It lets test/mailers/devise_mailer_test.rb run with the
 # account email modules (confirmable, lockable, recoverable) loaded.
 enable_user_account_emails: <%= ENV["PWP__ENABLE_USER_ACCOUNT_EMAILS"] == "true" %>
+
+# Read explicitly for the same reason, so test/integration/oidc_sign_in_test.rb can run with
+# OpenID Connect sign-in turned on.
+oidc:
+  enabled: <%= ENV["PWP__OIDC__ENABLED"] == "true" %>
+  issuer: "https://idp.example.com"
+  client_id: "pwpush-test"
+  client_secret: "test-secret-not-real"
+  redirect_uri: "http://www.example.com/users/auth/openid_connect/callback"
+  button_label: "Sign in with Example SSO"
+  hide_password_form: false

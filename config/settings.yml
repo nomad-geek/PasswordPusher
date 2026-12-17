@@ -270,6 +270,57 @@ signup_email_regexp: '\A[^@\s]+@[^@\s]+\z'
 #
 enable_user_account_emails: false
 
+## Sign in with OpenID Connect (single sign-on)
+#
+# Adds a "Sign in with SSO" button to the sign-in page that signs users in
+# through an OpenID Connect provider (for example Authelia, Keycloak or
+# Authentik). Email and password sign-in stays available.
+#
+# Accounts match on the provider's verified `email` claim. A new account is
+# created only when disable_signups is false (and the email passes
+# signup_email_regexp). Signing in this way never changes the admin flag.
+# Users with local two-factor authentication are signed in only when the
+# provider reports multi-factor authentication (`mfa` in the `amr` claim).
+#
+# OpenID Connect is ignored when disable_logins is true and in the public
+# gateway container. When enabled, issuer, client_id, client_secret and one of
+# redirect_uri or override_base_url must be set, or the application does not start.
+#
+# enabled: Turns on sign in with OpenID Connect.
+#   PWP__OIDC__ENABLED='true'
+#
+# issuer: The provider's issuer URL, exactly as the provider publishes it.
+#   Must be https. Endpoints are read from <issuer>/.well-known/openid-configuration.
+#   PWP__OIDC__ISSUER='https://auth.example.com'
+#
+# client_id: The client ID registered at the provider.
+#   PWP__OIDC__CLIENT_ID='pwpush'
+#
+# client_secret: The client secret registered at the provider. Instead of the
+#   value, PWP__OIDC__CLIENT_SECRET_FILE can name a file that holds it.
+#   PWP__OIDC__CLIENT_SECRET='...'
+#
+# redirect_uri: Optional. Defaults to
+#   <override_base_url>/users/auth/openid_connect/callback.
+#   Register this exact URL at the provider.
+#   PWP__OIDC__REDIRECT_URI='https://pwpush.example.com/users/auth/openid_connect/callback'
+#
+# button_label: The text of the sign-in button.
+#   PWP__OIDC__BUTTON_LABEL='Sign in with SSO'
+#
+# hide_password_form: Hides the email and password form on the sign-in page.
+#   Password sign-in still works: /users/sign_in?password=1 shows the form.
+#   PWP__OIDC__HIDE_PASSWORD_FORM='true'
+#
+oidc:
+  enabled: false
+  issuer: ""
+  client_id: ""
+  client_secret: ""
+  redirect_uri: ""
+  button_label: "Sign in with SSO"
+  hide_password_form: false
+
 # =============================================================================
 # Mail (required when logins are enabled)
 # =============================================================================
