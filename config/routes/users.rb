@@ -9,9 +9,8 @@ devise_for :users, skip: :registrations, format: false, controllers: {
   passwords: "users/passwords",
   unlocks: "users/unlocks",
   confirmations: "users/confirmations",
-  registrations: "users/registrations",
-  omniauth_callbacks: "users/omniauth_callbacks"
-}
+  registrations: "users/registrations"
+}.merge(Pwpush::Oidc.enabled? ? {omniauth_callbacks: "users/omniauth_callbacks"} : {})
 
 devise_scope :user do
   get "first_run", to: "users/first_runs#new", as: :first_run
