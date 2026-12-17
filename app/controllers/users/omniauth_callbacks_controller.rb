@@ -1,30 +1,48 @@
 # frozen_string_literal: true
 
+# Sign in with OpenID Connect (see lib/pwpush/oidc.rb). Routes exist only when
+# the User model is omniauthable, which Pwpush::Oidc.enabled? decides at boot.
 class Users::OmniauthCallbacksController < Devise::OmniauthCallbacksController
-  # You should configure your model like this:
-  # devise :omniauthable, omniauth_providers: [:twitter]
+  layout "login"
+  before_action :reject_when_oidc_disabled
 
-  # You should also create an action method in this controller like this:
-  # def twitter
-  # end
+  def openid_connect
+    # Never leave a half-finished password + two-factor sign-in behind.
+    session.delete(:otp_user_id)
+    session.delete(:remember_me)
 
-  # More info at:
-  # https://github.com/heartcombo/devise#omniauth
+    result = Pwpush::Oidc::AccountMatcher.call(request.env["omniauth.auth"])
+    if result.user
+      flash[:notice] = I18n.t("devise.sessions.signed_in")
+      sign_in_and_redirect result.user, event: :authentication
+    else
+      Rails.logger.warn("OpenID Connect sign-in refused: #{result.error}")
+      redirect_to new_user_session_path, alert: refusal_message(result.error)
+    end
+  end
 
-  # GET|POST /resource/auth/twitter
-  # def passthru
-  #   super
-  # end
+  def failure
+    # The failure reason only; never the auth hash, which holds tokens.
+    Rails.logger.warn("OpenID Connect sign-in failed: #{failed_strategy&.name} #{failure_message}")
+    redirect_to new_user_session_path, alert: _("Single sign-on failed. Please try again.")
+  end
 
-  # GET|POST /users/auth/twitter/callback
-  # def failure
-  #   super
-  # end
+  private
 
-  # protected
+  def reject_when_oidc_disabled
+    head :not_found unless Pwpush::Oidc.enabled?
+  end
 
-  # The path used when OmniAuth fails
-  # def after_omniauth_failure_path_for(scope)
-  #   super(scope)
-  # end
+  def refusal_message(error)
+    case error
+    when :unknown_account, :signup_rejected
+      _("There is no account for that email address.")
+    when :email_missing, :email_unverified
+      _("Your identity provider did not supply a verified email address.")
+    when :mfa_not_satisfied
+      _("This account requires two-factor authentication at your identity provider.")
+    else
+      _("Single sign-on failed. Please try again.")
+    end
+  end
 end
