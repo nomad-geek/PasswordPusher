@@ -289,6 +289,27 @@ class OidcSignInTest < ActionDispatch::IntegrationTest
       assert_equal params.keys.index_with("[FILTERED]"), filter.filter(params)
     end
 
+    test "a sign-in with a passkey counts as multi-factor, a refusal logs the amr values" do
+      Settings.disable_signups = true
+      admin = users(:mr_admin)
+
+      mock_sign_in(auth_for(email: admin.email, amr: %w[hwk user]))
+      assert_equal admin.id, signed_in_user_id
+
+      delete destroy_user_session_path
+      log = StringIO.new
+      logger = Rails.logger
+      Rails.logger = ActiveSupport::Logger.new(log)
+      begin
+        mock_sign_in(auth_for(email: admin.email, amr: %w[pwd]))
+      ensure
+        Rails.logger = logger
+      end
+
+      assert_refused "This account requires two-factor authentication at your identity provider."
+      assert_includes log.string, "OpenID Connect sign-in refused: mfa_not_satisfied (amr: pwd)"
+    end
+
     test "the callback is gone once logins are disabled" do
       Settings.disable_logins = true
       OmniAuth.config.test_mode = true
@@ -315,7 +336,7 @@ class OidcSignInTest < ActionDispatch::IntegrationTest
 
       output, status = Open3.capture2e(env, "bin/rails", "test", __FILE__, chdir: Rails.root.to_s)
       assert status.success?, output
-      assert_match(/21 runs, \d+ assertions, 0 failures, 0 errors, 0 skips/, output)
+      assert_match(/22 runs, \d+ assertions, 0 failures, 0 errors, 0 skips/, output)
     end
   end
 end

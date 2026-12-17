@@ -93,6 +93,22 @@ class Pwpush::Oidc::AccountMatcherTest < ActiveSupport::TestCase
     assert result.user.reload.admin?
   end
 
+  test "multi-factor follows RFC 8176 amr values" do
+    Settings.disable_signups = true
+    admin = users(:mr_admin)
+
+    accepted = [%w[mfa], %w[hwk user], %w[swk pin], %w[pwd otp], %w[hwk pwd], %w[otp fpt]]
+    accepted.each do |amr|
+      assert_nil match(email: admin.email, raw_info: {amr: amr}).error, "expected #{amr} to count as multi-factor"
+    end
+
+    refused = [%w[pwd], %w[hwk], %w[otp sms], %w[pwd pin kba], [], nil]
+    refused.each do |amr|
+      raw_info = amr.nil? ? {} : {amr: amr}
+      assert_equal :mfa_not_satisfied, match(email: admin.email, raw_info: raw_info).error, "expected #{amr.inspect} to be refused"
+    end
+  end
+
   test "a user with local two-factor needs mfa in amr" do
     Settings.disable_signups = true
     user = users(:one)

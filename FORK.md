@@ -10,7 +10,7 @@ The sign-in page gets a "Sign in with SSO" button. It signs users in through an 
 - An existing account is used only when it has confirmed its email address. Without email confirmation (`enable_user_account_emails` false), an existing account is used only when `disable_signups` is true. Before turning OpenID Connect on, review accounts that people registered themselves: whoever controls an address at the provider signs in to the account with that address.
 - A new account is created only when `disable_signups` is false, the email passes `signup_email_regexp` and the first-run admin account exists. Otherwise an unknown email is refused.
 - Signing in this way never sets or changes the admin flag.
-- Admins and users with local two-factor authentication are signed in only when the provider reports multi-factor authentication (`mfa` in the ID token's `amr` claim). `PWP__OIDC__REQUIRE_IDP_MFA=true` requires it for everyone.
+- Admins and users with local two-factor authentication are signed in only when the ID token's `amr` claim reports multi-factor authentication (RFC 8176): `mfa`, a key proof (`hwk`, `swk`) with user verification (`user`, `pin`, `fpt`, `face`, `iris`, `retina`, `vbm`), or methods of two different kinds (knowledge `pwd` `pin` `kba`; possession `otp` `hwk` `swk` `sms` `tel` `sc`; inherence `fpt` `face` `iris` `retina` `vbm` `user`). A passkey with user verification counts. `PWP__OIDC__REQUIRE_IDP_MFA=true` requires it for everyone. A refusal logs the `amr` values the provider sent.
 - `PWP__OIDC__ENFORCE=true` makes OpenID Connect the way in. Password sign-in works only for admins with local two-factor turned on, and every refused password sign-in gets the same answer. Password sign-up is off, a password reset does not sign in, and the password form is hidden.
 - The authorization code, state and tokens are filtered from request logs, and failure log lines keep only the failure type.
 - OpenID Connect is off when `disable_logins` is true and in the public gateway container.
@@ -76,7 +76,7 @@ If OpenID Connect is enabled and any required value is missing, the application 
 Notes:
 
 - With `PWP__SECURE_COOKIES=true` the session cookie is `SameSite=Strict`. Sign-in works when the provider is on the same site as Password Pusher (for example sibling subdomains of one domain). With a provider on another site, the browser drops the session cookie on the callback and sign-in fails.
-- Admins and users with local two-factor authentication need the provider to report `mfa` in `amr`. With a provider that sends no `amr` claim, they cannot sign in with OpenID Connect at all. Admins then sign in with a password and local two-factor.
+- Admins and users with local two-factor authentication need the provider's `amr` claim to report multi-factor authentication, as above. With a provider that sends no `amr` claim, they cannot sign in with OpenID Connect at all. Admins then sign in with a password and local two-factor.
 - Removing a user at the provider does not remove them from Password Pusher. Their browser sessions, remember-me cookies and API tokens keep working until an admin deletes or locks the account in Password Pusher as well.
 
 ### Turning on enforce

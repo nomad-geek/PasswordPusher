@@ -16,7 +16,7 @@ class Users::OmniauthCallbacksController < Devise::OmniauthCallbacksController
       flash[:notice] = I18n.t("devise.sessions.signed_in")
       sign_in_and_redirect result.user, event: :authentication
     else
-      Rails.logger.warn("OpenID Connect sign-in refused: #{result.error}")
+      Rails.logger.warn("OpenID Connect sign-in refused: #{result.error}#{amr_log_suffix(result.error)}")
       redirect_to new_user_session_path, alert: refusal_message(result.error)
     end
   end
@@ -33,6 +33,18 @@ class Users::OmniauthCallbacksController < Devise::OmniauthCallbacksController
 
   def reject_when_oidc_disabled
     head :not_found unless Pwpush::Oidc.enabled?
+  end
+
+  # The provider's amr values are not secret; logging them shows why a
+  # sign-in did not count as multi-factor. Each is cut to a short token.
+  def amr_log_suffix(error)
+    return "" unless error == :mfa_not_satisfied
+
+    raw = request.env["omniauth.auth"]&.extra&.raw_info || {}
+    values = Pwpush::Oidc::AccountMatcher.amr_values(raw).first(10).map do |value|
+      Pwpush::Oidc::SanitizingLogger.failure_type(value)[0, 16]
+    end
+    " (amr: #{values.empty? ? "none" : values.join(",")})"
   end
 
   def refusal_message(error)

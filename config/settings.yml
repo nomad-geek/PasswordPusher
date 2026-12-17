@@ -283,8 +283,9 @@ enable_user_account_emails: false
 # disable_signups is false, the email passes signup_email_regexp and the
 # first-run admin account exists. Signing in this way never changes the admin
 # flag. Admins and users with local two-factor authentication are signed in
-# only when the provider reports multi-factor authentication (`mfa` in the
-# `amr` claim).
+# only when the provider reports multi-factor authentication in the `amr`
+# claim (RFC 8176: `mfa`, a key with user verification such as a passkey, or
+# methods of two different kinds such as pwd + otp).
 #
 # OpenID Connect is ignored when disable_logins is true and in the public
 # gateway container. When enabled, issuer, client_id, client_secret and one of
@@ -323,7 +324,7 @@ enable_user_account_emails: false
 #   Pusher sessions or API tokens.
 #   PWP__OIDC__ENFORCE='true'
 #
-# require_idp_mfa: Every OpenID Connect sign-in needs `mfa` in the `amr` claim.
+# require_idp_mfa: Every OpenID Connect sign-in needs multi-factor in the `amr` claim.
 #   PWP__OIDC__REQUIRE_IDP_MFA='true'
 #
 oidc:

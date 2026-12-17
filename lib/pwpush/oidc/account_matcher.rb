@@ -19,6 +19,17 @@ module Pwpush
 
       VERIFIED_VALUES = [true, "true"].freeze
 
+      # RFC 8176 authentication method reference values by factor kind.
+      # "pin" and "user" also stand for the user verification of a key proof
+      # (hwk, swk), which makes a passkey count as two factors.
+      AMR_FACTOR_KINDS = {
+        knowledge: %w[pwd pin kba],
+        possession: %w[otp hwk swk sms tel sc],
+        inherence: %w[fpt face iris retina vbm user]
+      }.freeze
+      KEY_PROOFS = %w[hwk swk].freeze
+      USER_VERIFICATION = %w[user pin fpt face iris retina vbm].freeze
+
       module_function
 
       # auth is request.env["omniauth.auth"] (an OmniAuth::AuthHash).
@@ -81,8 +92,18 @@ module Pwpush
         VERIFIED_VALUES.include?(value)
       end
 
+      # Multi-factor per RFC 8176: "mfa", a key proof with user verification,
+      # or methods from two different factor kinds.
       def mfa_reported?(raw)
-        Array(raw["amr"]).map(&:to_s).include?("mfa")
+        amr = amr_values(raw)
+        return true if amr.include?("mfa")
+        return true if amr.intersect?(KEY_PROOFS) && amr.intersect?(USER_VERIFICATION)
+
+        AMR_FACTOR_KINDS.count { |_kind, values| amr.intersect?(values) } >= 2
+      end
+
+      def amr_values(raw)
+        Array(raw["amr"]).map(&:to_s)
       end
     end
   end
