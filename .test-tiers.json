@@ -3,12 +3,12 @@
   "format": "test-tiers/v1",
   "tiers": {
     "light": {
-      "source_copy": { "size": "768m" },
+      "source_copy": { "size": "256m" },
       "extra": [
         {
           "image": "node:22-bookworm-slim",
           "workdir": "/code",
-          "memory": "1536m",
+          "memory": "512m",
           "cpus": 2,
           "run": "yarn install --frozen-lockfile --non-interactive --silent && yarn build:css:single"
         },
@@ -22,7 +22,7 @@
       ],
       "image": "ruby:4.0.10",
       "workdir": "/code",
-      "memory": "2560m",
+      "memory": "2048m",
       "cpus": 2,
       "env": {
         "CI": "true",
