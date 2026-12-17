@@ -7,11 +7,11 @@ This fork is upstream [Password Pusher](https://github.com/pglombardo/PasswordPu
 The sign-in page gets a "Sign in with SSO" button. It signs users in through an OpenID Connect provider (Authelia, Keycloak, Authentik and others), using the authorization code flow with PKCE. The email and password form stays. A setting can hide it, and `/users/sign_in?password=1` still shows it.
 
 - Accounts match on the provider's verified `email` claim. An unverified, missing or non-ASCII email is refused.
-- An existing account is used only when `disable_signups` is true or the account has confirmed its email address (`enable_user_account_emails` loads confirmation). With signups open and no confirmation, an existing account is refused.
+- An existing account is used only when it has confirmed its email address. Without email confirmation (`enable_user_account_emails` false), an existing account is used only when `disable_signups` is true. Before turning OpenID Connect on, review accounts that people registered themselves: whoever controls an address at the provider signs in to the account with that address.
 - A new account is created only when `disable_signups` is false, the email passes `signup_email_regexp` and the first-run admin account exists. Otherwise an unknown email is refused.
 - Signing in this way never sets or changes the admin flag.
 - Admins and users with local two-factor authentication are signed in only when the provider reports multi-factor authentication (`mfa` in the ID token's `amr` claim). `PWP__OIDC__REQUIRE_IDP_MFA=true` requires it for everyone.
-- `PWP__OIDC__ENFORCE=true` refuses password sign-in for everyone except admins and hides the form.
+- `PWP__OIDC__ENFORCE=true` makes OpenID Connect the way in. Password sign-in works only for admins with local two-factor turned on, and every refused password sign-in gets the same answer. Password sign-up is off, a password reset does not sign in, and the password form is hidden.
 - The authorization code, state and tokens are filtered from request logs, and failure log lines keep only the failure type.
 - OpenID Connect is off when `disable_logins` is true and in the public gateway container.
 
@@ -31,10 +31,12 @@ Files the patch adds or changes:
 | `config/routes/users.rb` | the callbacks controller, when enabled |
 | `lib/pwpush/oidc/sanitizing_logger.rb` | the logger handed to OmniAuth |
 | `app/controllers/users/omniauth_callbacks_controller.rb` | the callback and failure actions |
-| `app/controllers/users/sessions_controller.rb` | refuses password sign-in for non-admins when enforced |
+| `app/controllers/users/sessions_controller.rb` | password sign-in under enforce |
+| `app/controllers/users/registrations_controller.rb` | sign-up under enforce |
+| `app/controllers/users/passwords_controller.rb` | no sign-in after a reset under enforce |
 | `app/views/devise/sessions/new.html.erb` | the button, and the setting that hides the form |
 | `app/views/devise/shared/_links.html.erb` | leaves the provider out of the generic links |
-| `test/lib/pwpush/oidc_test.rb`, `test/lib/pwpush/oidc/account_matcher_test.rb`, `test/lib/pwpush/oidc/sanitizing_logger_test.rb`, `test/integration/oidc_disabled_test.rb`, `test/integration/oidc_sign_in_test.rb` | tests |
+| `test/lib/pwpush/oidc_test.rb`, `test/lib/pwpush/oidc/account_matcher_test.rb`, `test/lib/pwpush/oidc/sanitizing_logger_test.rb`, `test/integration/oidc_enforce_test.rb`, `test/integration/oidc_disabled_test.rb`, `test/integration/oidc_sign_in_test.rb` | tests |
 | `.github/workflows/fork-image.yml` | publishes the image |
 | `.test-tiers.json` | test tier definition |
 | `FORK.md` | this file |
@@ -74,8 +76,20 @@ If OpenID Connect is enabled and any required value is missing, the application 
 Notes:
 
 - With `PWP__SECURE_COOKIES=true` the session cookie is `SameSite=Strict`. Sign-in works when the provider is on the same site as Password Pusher (for example sibling subdomains of one domain). With a provider on another site, the browser drops the session cookie on the callback and sign-in fails.
-- Admins and users with local two-factor authentication need the provider to report `mfa` in `amr`.
+- Admins and users with local two-factor authentication need the provider to report `mfa` in `amr`. With a provider that sends no `amr` claim, they cannot sign in with OpenID Connect at all. Admins then sign in with a password and local two-factor.
 - Removing a user at the provider does not remove them from Password Pusher. Their browser sessions, remember-me cookies and API tokens keep working until an admin deletes or locks the account in Password Pusher as well.
+
+### Turning on enforce
+
+Sessions and tokens issued before enforce stay valid. After turning it on, end them:
+
+- Remember-me cookies, for every account:
+  `bin/rails runner 'User.update_all(remember_created_at: nil)'`
+- API tokens of everyone but admins:
+  `bin/rails runner 'User.where(admin: false).find_each(&:purge_authentication_token!)'`
+- Browser sessions: they end at the session timeout (`login_session_timeout`). To end them at once, set a new `SECRET_KEY_BASE` and restart. That also signs out every account and invalidates outstanding password reset and confirmation links.
+
+In the container, run the commands with `docker exec <container> bin/rails runner '...'`.
 
 ## Releasing
 
@@ -93,7 +107,7 @@ The fork keeps one branch per upstream release, such as `oidc/v2.20.1`. The patc
    - Make sure `Gemfile` still ends with the three omniauth lines. In a `Gemfile` conflict, keep upstream's lines plus the fork block at the end.
    - Run `bundle lock` without `--update`. It adds the missing gems and their checksums and leaves upstream's versions alone. Use a `ruby:<.ruby-version>` container if the local Ruby differs. Keep the `BUNDLED WITH` version upstream's.
    - `git add Gemfile Gemfile.lock && git cherry-pick --continue`
-5. Other conflicts are small: `app/models/user.rb` (the `devise` call), `config/routes/users.rb` (the controllers hash), `app/controllers/users/sessions_controller.rb` (the enforce filter), `app/views/devise/sessions/new.html.erb`, `app/views/devise/shared/_links.html.erb`, and the three settings files. Keep upstream's change and apply the fork's lines again. `config/settings.yml` and `config/defaults/settings.yml` must stay identical.
+5. Other conflicts are small: `app/models/user.rb` (the `devise` call), `config/routes/users.rb` (the controllers hash), `app/controllers/users/sessions_controller.rb`, `registrations_controller.rb` and `passwords_controller.rb` (the enforce checks), `app/views/devise/sessions/new.html.erb`, `app/views/devise/shared/_links.html.erb`, and the three settings files. Keep upstream's change and apply the fork's lines again. `config/settings.yml` and `config/defaults/settings.yml` must stay identical.
 6. If `bundle lock` cannot resolve the gem pins against upstream's Rails or Rack, bump a pin.
 7. Build the CSS (`yarn build:css:single`) and run `bin/rails test`. Then tag and push: `git tag vX.Y.Z-oidc.1 && git push origin oidc/vX.Y.Z vX.Y.Z-oidc.1`.
 

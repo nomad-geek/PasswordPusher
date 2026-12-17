@@ -6,9 +6,9 @@ module Pwpush
     # OpenID Connect sign-in. Accounts match on the provider's verified email.
     # The admin flag is never set or changed here.
     #
-    # An existing account is linked only when signups are disabled (accounts
-    # exist only because an admin or the owner made them) or when the account
-    # confirmed its email address. Otherwise anyone who registered an address
+    # An existing account is linked only when it confirmed its email address
+    # (confirmable loaded) or, without confirmable, when signups are disabled
+    # (accounts exist only because an admin made them). Otherwise anyone who registered an address
     # they do not own could be signed in by its real owner's provider, or the
     # other way round.
     module AccountMatcher
@@ -50,7 +50,7 @@ module Pwpush
           return Result.new(user: user, error: nil)
         end
 
-        return refuse(:account_unconfirmed) unless Settings.disable_signups || confirmed_email?(user)
+        return refuse(:account_unconfirmed) unless linkable?(user)
         return refuse(:mfa_not_satisfied) if mfa_required?(user) && !mfa
 
         Result.new(user: user, error: nil)
@@ -60,8 +60,14 @@ module Pwpush
         Result.new(user: nil, error: error)
       end
 
-      def confirmed_email?(user)
-        user.class.devise_modules.include?(:confirmable) && user.confirmed_at.present?
+      # With confirmable loaded, only a confirmed account links, even with
+      # signups disabled. Without it, only signups disabled vouches for accounts.
+      def linkable?(user)
+        if user.class.devise_modules.include?(:confirmable)
+          user.confirmed_at.present?
+        else
+          Settings.disable_signups
+        end
       end
 
       def mfa_required?(user)

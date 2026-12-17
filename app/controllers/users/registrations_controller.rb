@@ -9,6 +9,8 @@ class Users::RegistrationsController < Devise::RegistrationsController
   layout "login", except: %i[edit update token regen_token]
 
   after_action :prevent_browser_caching_of_token_page, only: %i[token regen_token]
+  # Prepended so it answers before the captcha check.
+  prepend_before_action :reject_sign_up_when_oidc_enforced, only: %i[new create]
 
   # before_action :configure_sign_up_params, only: [:create]
   # before_action :configure_account_update_params, only: [:update]
@@ -94,6 +96,13 @@ class Users::RegistrationsController < Devise::RegistrationsController
   end
 
   private
+
+  # With OpenID Connect enforced, accounts come from single sign-on only.
+  def reject_sign_up_when_oidc_enforced
+    return unless Pwpush::Oidc.enforce?
+
+    redirect_to new_user_session_path, alert: Pwpush::Oidc.enforced_message
+  end
 
   def prevent_browser_caching_of_token_page
     response.headers["Cache-Control"] = "no-store"

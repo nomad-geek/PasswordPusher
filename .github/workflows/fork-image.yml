@@ -18,7 +18,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: fork-image-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+  group: fork-image-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 env:

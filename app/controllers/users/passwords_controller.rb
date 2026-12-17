@@ -39,6 +39,9 @@ class Users::PasswordsController < Devise::PasswordsController
   def sign_in_after_reset_password?
     return false unless Devise.sign_in_after_reset_password
 
+    # With OpenID Connect enforced, a reset password does not sign anyone in.
+    return false if Pwpush::Oidc.enforce?
+
     !resource.otp_required_for_login?
   end
 end

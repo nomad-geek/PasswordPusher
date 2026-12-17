@@ -240,10 +240,10 @@ class OidcSignInTest < ActionDispatch::IntegrationTest
       # Confirmable is not loaded in test, so no account counts as confirmed.
       mock_sign_in(auth_for(email: users(:one).email))
 
-      assert_refused "Single sign-on failed. Please try again."
+      assert_refused "Single sign-on cannot be used with this account until its email address is confirmed. Ask an administrator."
     end
 
-    test "enforce hides the password form and refuses password sign-in except for admins" do
+    test "enforce hides the password form and lets only admins with local two-factor use a password" do
       Settings.oidc.enforce = true
 
       get new_user_session_path
@@ -262,8 +262,24 @@ class OidcSignInTest < ActionDispatch::IntegrationTest
       admin.update_column(:encrypted_password, Devise::Encryptor.digest(User, "password12345"))
       get new_user_session_path, params: {password: 1}
       assert_select "input[name='user[password]']"
+
+      # An admin without local two-factor gets the same answer as everyone else.
       post user_session_path, params: {user: {email: admin.email, password: "password12345"}}
-      assert_equal admin.id, signed_in_user_id
+      assert_equal "Sign in with single sign-on.", flash[:alert]
+      assert_nil signed_in_user_id
+
+      admin.update_column(:otp_required_for_login, true)
+
+      # A wrong password gets the same answer too.
+      post user_session_path, params: {user: {email: admin.email, password: "wrong-password"}}
+      assert_equal "Sign in with single sign-on.", flash[:alert]
+      assert_nil session[:otp_user_id]
+
+      # The right password moves on to the two-factor step.
+      post user_session_path, params: {user: {email: admin.email, password: "password12345"}}
+      assert_response :unprocessable_content
+      assert_equal admin.id, session[:otp_user_id]
+      assert_nil signed_in_user_id
     end
 
     test "the callback parameters are filtered from logs" do

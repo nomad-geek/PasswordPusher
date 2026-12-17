@@ -103,20 +103,39 @@ class Users::SessionsController < Devise::SessionsController
   # This method is called after the user has signed out.
   # Ensure the session data is cleared and the session cookie is deleted.
   #
-  # With OpenID Connect enforced, only admins sign in with a password. An
-  # unknown email gets the same answer as a non-admin.
+  # With OpenID Connect enforced, a password signs in only an admin who has
+  # local two-factor turned on. The password is checked first, also for an
+  # unknown email, and every refusal gets the same answer, so the response
+  # does not reveal which accounts are admins.
   def reject_password_sign_in_when_oidc_enforced
     return unless Pwpush::Oidc.enforce?
-
-    user = if sign_in_params[:email].present?
-      resource_class.find_for_database_authentication(email: sign_in_params[:email])
-    elsif session[:otp_user_id].present?
-      resource_class.find_by(id: session[:otp_user_id])
-    end
-    return if user&.admin?
+    return if password_sign_in_allowed_under_enforce?
 
     clear_otp_user_from_session
-    redirect_to new_user_session_path, alert: _("Sign in with single sign-on.")
+    redirect_to new_user_session_path, alert: Pwpush::Oidc.enforced_message
+  end
+
+  def password_sign_in_allowed_under_enforce?
+    if sign_in_params[:email].present?
+      user = resource_class.find_for_database_authentication(email: sign_in_params[:email])
+      password = sign_in_params[:password].to_s
+      password_ok = if user
+        user.valid_password?(password)
+      else
+        Devise::Encryptor.compare(resource_class, self.class.unknown_account_digest, password)
+      end
+      password_ok && user.admin? && user.otp_required_for_login?
+    elsif session[:otp_user_id].present?
+      user = resource_class.find_by(id: session[:otp_user_id])
+      user.present? && user.admin? && user.otp_required_for_login?
+    else
+      false
+    end
+  end
+
+  # Compared against for an unknown email, so it costs the same as a real check.
+  def self.unknown_account_digest
+    @unknown_account_digest ||= Devise::Encryptor.digest(User, SecureRandom.hex(32))
   end
 
   def reject_when_logins_disabled

@@ -50,6 +50,16 @@ class Pwpush::Oidc::AccountMatcherTest < ActiveSupport::TestCase
     end
   end
 
+  test "with confirmable loaded an unconfirmed account is refused even with signups disabled" do
+    Settings.disable_signups = true
+    user = users(:one)
+    user.update_column(:confirmed_at, nil)
+
+    with_confirmable do
+      assert_equal :account_unconfirmed, match(email: user.email).error
+    end
+  end
+
   test "links a confirmed existing account when signups are open" do
     Settings.disable_signups = false
     user = users(:one)

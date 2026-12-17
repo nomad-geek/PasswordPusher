@@ -277,8 +277,9 @@ enable_user_account_emails: false
 # Authentik). Email and password sign-in stays available.
 #
 # Accounts match on the provider's verified `email` claim, which must be plain
-# ASCII. An existing account is used only when disable_signups is true or the
-# account has confirmed its email address. A new account is created only when
+# ASCII. An existing account is used only when it has confirmed its email
+# address (enable_user_account_emails true) or, without email confirmation,
+# when disable_signups is true. A new account is created only when
 # disable_signups is false, the email passes signup_email_regexp and the
 # first-run admin account exists. Signing in this way never changes the admin
 # flag. Admins and users with local two-factor authentication are signed in
@@ -315,9 +316,11 @@ enable_user_account_emails: false
 #   Password sign-in still works: /users/sign_in?password=1 shows the form.
 #   PWP__OIDC__HIDE_PASSWORD_FORM='true'
 #
-# enforce: Refuses password sign-in for everyone except admins and hides the
-#   form (admins open it with /users/sign_in?password=1). Removing a user at
-#   the provider does not end their Password Pusher sessions or API tokens.
+# enforce: Password sign-in only for admins with local two-factor turned on
+#   (they open the form with /users/sign_in?password=1); everyone else signs
+#   in with OpenID Connect. Password sign-up is off and a password reset does
+#   not sign in. Removing a user at the provider does not end their Password
+#   Pusher sessions or API tokens.
 #   PWP__OIDC__ENFORCE='true'
 #
 # require_idp_mfa: Every OpenID Connect sign-in needs `mfa` in the `amr` claim.

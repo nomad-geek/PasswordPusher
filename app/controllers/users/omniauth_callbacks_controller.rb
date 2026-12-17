@@ -41,6 +41,8 @@ class Users::OmniauthCallbacksController < Devise::OmniauthCallbacksController
       _("There is no account for that email address.")
     when :email_missing, :email_invalid, :email_unverified
       _("Your identity provider did not supply a verified email address.")
+    when :account_unconfirmed
+      _("Single sign-on cannot be used with this account until its email address is confirmed. Ask an administrator.")
     when :mfa_not_satisfied
       _("This account requires two-factor authentication at your identity provider.")
     else

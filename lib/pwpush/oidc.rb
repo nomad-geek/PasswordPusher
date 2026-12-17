@@ -39,6 +39,11 @@ module Pwpush
       enabled? && boolean(setting(:enforce))
     end
 
+    # The one answer to every password sign-in or sign-up refused under enforce.
+    def enforced_message
+      _("Sign in with single sign-on.")
+    end
+
     # Every OpenID Connect sign-in needs `mfa` in the ID token's `amr` claim.
     # Admins and users with local two-factor need it regardless.
     def require_idp_mfa?
