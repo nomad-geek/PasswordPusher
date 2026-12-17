@@ -1,0 +1,53 @@
+{
+  "$comment": "Test tiers for a project-agnostic tier runner. light = CSS build, actionlint on the fork's workflow, rubocop, erb_lint, brakeman, and the full Rails unit/integration suite (sqlite). System tests need Chrome and are not run. A subset run (only) skips the CSS step, so it places an empty default theme stylesheet where the views expect the built one.",
+  "format": "test-tiers/v1",
+  "tiers": {
+    "light": {
+      "source_copy": { "size": "768m" },
+      "extra": [
+        {
+          "image": "node:22-bookworm-slim",
+          "workdir": "/code",
+          "memory": "1536m",
+          "cpus": 2,
+          "run": "yarn install --frozen-lockfile --non-interactive --silent && yarn build:css:single"
+        },
+        {
+          "image": "rhysd/actionlint:latest",
+          "workdir": "/code",
+          "memory": "256m",
+          "cpus": 1,
+          "args": [".github/workflows/fork-image.yml"]
+        }
+      ],
+      "image": "ruby:4.0.10",
+      "workdir": "/code",
+      "memory": "2560m",
+      "cpus": 2,
+      "env": {
+        "CI": "true",
+        "BUNDLE_WITHOUT": "development",
+        "BUNDLE_FROZEN": "true",
+        "BUNDLE_PATH": "/tmp/bundle",
+        "HOME": "/tmp",
+        "SKIP_CSS_BUILD": "1"
+      },
+      "run": "mkdir -p storage/db && bundle install --jobs 4 --quiet && bundle exec rubocop && bundle exec erb_lint --lint-all && bundle exec brakeman --skip-files containers/build/ --quiet --no-pager --exit-on-warn --exit-on-error && bin/rails db:test:prepare && bin/rails test",
+      "only": {
+        "run": "mkdir -p storage/db app/assets/builds && touch app/assets/builds/application-default.css && bundle install --jobs 4 --quiet && bin/rails db:test:prepare && bin/rails test ${FILES}",
+        "match": [
+          "test/models/**/*_test.rb",
+          "test/controllers/**/*_test.rb",
+          "test/integration/**/*_test.rb",
+          "test/lib/**/*_test.rb",
+          "test/mailers/**/*_test.rb",
+          "test/helpers/**/*_test.rb",
+          "test/jobs/**/*_test.rb",
+          "test/policies/**/*_test.rb",
+          "test/services/**/*_test.rb",
+          "test/*_test.rb"
+        ]
+      }
+    }
+  }
+}
