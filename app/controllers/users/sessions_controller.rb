@@ -15,6 +15,7 @@ class Users::SessionsController < Devise::SessionsController
   # Sign-out is omitted: the header logout form is a Turbo submission, whose
   # format is turbo_stream rather than html.
   prepend_before_action :authenticate_with_two_factor, only: [:create]
+  prepend_before_action :reject_password_sign_in_when_oidc_enforced, only: [:create]
   prepend_before_action :reject_when_logins_disabled, only: [:new, :create]
   prepend_before_action :reject_non_html_format, only: [:new, :create]
 
@@ -102,6 +103,22 @@ class Users::SessionsController < Devise::SessionsController
   # This method is called after the user has signed out.
   # Ensure the session data is cleared and the session cookie is deleted.
   #
+  # With OpenID Connect enforced, only admins sign in with a password. An
+  # unknown email gets the same answer as a non-admin.
+  def reject_password_sign_in_when_oidc_enforced
+    return unless Pwpush::Oidc.enforce?
+
+    user = if sign_in_params[:email].present?
+      resource_class.find_for_database_authentication(email: sign_in_params[:email])
+    elsif session[:otp_user_id].present?
+      resource_class.find_by(id: session[:otp_user_id])
+    end
+    return if user&.admin?
+
+    clear_otp_user_from_session
+    redirect_to new_user_session_path, alert: _("Sign in with single sign-on.")
+  end
+
   def reject_when_logins_disabled
     return unless Settings.disable_logins
 

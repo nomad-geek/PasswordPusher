@@ -276,11 +276,14 @@ enable_user_account_emails: false
 # through an OpenID Connect provider (for example Authelia, Keycloak or
 # Authentik). Email and password sign-in stays available.
 #
-# Accounts match on the provider's verified `email` claim. A new account is
-# created only when disable_signups is false (and the email passes
-# signup_email_regexp). Signing in this way never changes the admin flag.
-# Users with local two-factor authentication are signed in only when the
-# provider reports multi-factor authentication (`mfa` in the `amr` claim).
+# Accounts match on the provider's verified `email` claim, which must be plain
+# ASCII. An existing account is used only when disable_signups is true or the
+# account has confirmed its email address. A new account is created only when
+# disable_signups is false, the email passes signup_email_regexp and the
+# first-run admin account exists. Signing in this way never changes the admin
+# flag. Admins and users with local two-factor authentication are signed in
+# only when the provider reports multi-factor authentication (`mfa` in the
+# `amr` claim).
 #
 # OpenID Connect is ignored when disable_logins is true and in the public
 # gateway container. When enabled, issuer, client_id, client_secret and one of
@@ -302,7 +305,7 @@ enable_user_account_emails: false
 #
 # redirect_uri: Optional. Defaults to
 #   <override_base_url>/users/auth/openid_connect/callback.
-#   Register this exact URL at the provider.
+#   Register this exact URL at the provider. Must be https in production.
 #   PWP__OIDC__REDIRECT_URI='https://pwpush.example.com/users/auth/openid_connect/callback'
 #
 # button_label: The text of the sign-in button.
@@ -312,6 +315,14 @@ enable_user_account_emails: false
 #   Password sign-in still works: /users/sign_in?password=1 shows the form.
 #   PWP__OIDC__HIDE_PASSWORD_FORM='true'
 #
+# enforce: Refuses password sign-in for everyone except admins and hides the
+#   form (admins open it with /users/sign_in?password=1). Removing a user at
+#   the provider does not end their Password Pusher sessions or API tokens.
+#   PWP__OIDC__ENFORCE='true'
+#
+# require_idp_mfa: Every OpenID Connect sign-in needs `mfa` in the `amr` claim.
+#   PWP__OIDC__REQUIRE_IDP_MFA='true'
+#
 oidc:
   enabled: false
   issuer: ""
@@ -320,6 +331,8 @@ oidc:
   redirect_uri: ""
   button_label: "Sign in with SSO"
   hide_password_form: false
+  enforce: false
+  require_idp_mfa: false
 
 # =============================================================================
 # Mail (required when logins are enabled)

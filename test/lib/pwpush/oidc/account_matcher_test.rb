@@ -3,11 +3,13 @@
 require "test_helper"
 
 class Pwpush::Oidc::AccountMatcherTest < ActiveSupport::TestCase
+  MFA = {amr: %w[pwd otp mfa]}.freeze
+
   teardown do
     Settings.reload!
   end
 
-  def auth(email: "admin@example.org", email_verified: true, raw_info: {})
+  def auth(email: "one@example.org", email_verified: true, raw_info: {})
     info = {}
     info[:email] = email unless email.nil?
     info[:email_verified] = email_verified unless email_verified.nil?
@@ -18,21 +20,102 @@ class Pwpush::Oidc::AccountMatcherTest < ActiveSupport::TestCase
     Pwpush::Oidc::AccountMatcher.call(auth(...))
   end
 
-  test "signs in the existing admin by verified email without changing it" do
+  # Confirmable is loaded only when account emails are enabled at boot.
+  def with_confirmable(&)
+    User.stub(:devise_modules, User.devise_modules + [:confirmable], &)
+  end
+
+  # Linking existing accounts
+
+  test "links an existing account when signups are disabled" do
+    Settings.disable_signups = true
+    user = users(:one)
+
+    result = assert_no_difference("User.count") { match(email: user.email) }
+
+    assert_nil result.error
+    assert_equal user.id, result.user.id
+  end
+
+  test "refuses an unconfirmed existing account when signups are open" do
+    Settings.disable_signups = false
+    user = users(:one)
+
+    # Without confirmable no account counts as confirmed.
+    assert_equal :account_unconfirmed, match(email: user.email).error
+
+    user.update_column(:confirmed_at, nil)
+    with_confirmable do
+      assert_equal :account_unconfirmed, match(email: user.email).error
+    end
+  end
+
+  test "links a confirmed existing account when signups are open" do
+    Settings.disable_signups = false
+    user = users(:one)
+
+    with_confirmable do
+      result = match(email: user.email)
+
+      assert_nil result.error
+      assert_equal user.id, result.user.id
+    end
+  end
+
+  test "matches the email ignoring case and surrounding whitespace" do
+    Settings.disable_signups = true
+
+    assert_equal users(:one).id, match(email: "  One@Example.ORG ").user.id
+  end
+
+  # Admins and two-factor
+
+  test "an admin needs mfa in amr and keeps the admin flag" do
+    Settings.disable_signups = true
     admin = users(:mr_admin)
 
-    result = assert_no_difference("User.count") { match }
+    assert_equal :mfa_not_satisfied, match(email: admin.email).error
+    assert_equal :mfa_not_satisfied, match(email: admin.email, raw_info: {amr: %w[pwd]}).error
 
+    result = match(email: admin.email, raw_info: MFA)
     assert_nil result.error
     assert_equal admin.id, result.user.id
     assert result.user.reload.admin?
   end
 
-  test "matches the email ignoring case and surrounding whitespace" do
-    result = match(email: "  Admin@Example.ORG ")
+  test "a user with local two-factor needs mfa in amr" do
+    Settings.disable_signups = true
+    user = users(:one)
+    user.update_column(:otp_required_for_login, true)
 
-    assert_equal users(:mr_admin).id, result.user.id
+    assert_equal user.id, match(email: user.email, raw_info: MFA).user.id
+    assert_equal :mfa_not_satisfied, match(email: user.email, raw_info: {amr: %w[pwd]}).error
+    assert_equal :mfa_not_satisfied, match(email: user.email).error
   end
+
+  test "require_idp_mfa makes every sign-in need mfa in amr" do
+    Settings.disable_signups = true
+    user = users(:one)
+
+    assert_nil match(email: user.email).error
+
+    Settings.oidc.require_idp_mfa = true
+    assert_equal :mfa_not_satisfied, match(email: user.email).error
+    assert_equal user.id, match(email: user.email, raw_info: MFA).user.id
+  end
+
+  test "require_idp_mfa refuses to create an account without mfa" do
+    Settings.disable_signups = false
+    Settings.oidc.require_idp_mfa = true
+
+    result = assert_no_difference("User.count") { match(email: "new@example.com") }
+    assert_equal :mfa_not_satisfied, result.error
+
+    result = assert_difference("User.count", 1) { match(email: "new@example.com", raw_info: MFA) }
+    assert_nil result.error
+  end
+
+  # Creating accounts
 
   test "refuses an unknown email when signups are disabled" do
     Settings.disable_signups = true
@@ -54,6 +137,15 @@ class Pwpush::Oidc::AccountMatcherTest < ActiveSupport::TestCase
     assert_not result.user.admin?
   end
 
+  test "refuses to create an account before the first-run admin exists" do
+    Settings.disable_signups = false
+
+    FirstRunBootCode.stub(:needed?, true) do
+      result = assert_no_difference("User.count") { match(email: "first@example.com") }
+      assert_equal :first_run_pending, result.error
+    end
+  end
+
   test "refuses a signup the email rule rejects" do
     Settings.disable_signups = false
 
@@ -62,6 +154,18 @@ class Pwpush::Oidc::AccountMatcherTest < ActiveSupport::TestCase
 
     assert_nil result.user
     assert_equal :signup_rejected, result.error
+  end
+
+  # The email claim
+
+  test "refuses an email that is not plain ASCII" do
+    Settings.disable_signups = false
+
+    # Cyrillic "о" in place of the Latin letter.
+    result = assert_no_difference("User.count") { match(email: "\u043Ene@example.org") }
+    assert_equal :email_invalid, result.error
+
+    assert_equal :email_invalid, match(email: "one@ex\u00E4mple.org").error
   end
 
   test "refuses an unverified email" do
@@ -74,26 +178,21 @@ class Pwpush::Oidc::AccountMatcherTest < ActiveSupport::TestCase
   end
 
   test "reads email_verified from the raw claims when info lacks it" do
+    Settings.disable_signups = true
+
     result = match(email_verified: nil, raw_info: {email_verified: true})
 
-    assert_equal users(:mr_admin).id, result.user.id
+    assert_equal users(:one).id, result.user.id
   end
 
   test "accepts the string true for email_verified" do
+    Settings.disable_signups = true
+
     assert_nil match(email_verified: "true").error
   end
 
   test "refuses a missing or blank email" do
     assert_equal :email_missing, match(email: nil).error
     assert_equal :email_missing, match(email: "  ").error
-  end
-
-  test "a user with local two-factor needs mfa in amr" do
-    user = users(:one)
-    user.update_column(:otp_required_for_login, true)
-
-    assert_equal user.id, match(email: user.email, raw_info: {amr: %w[pwd otp mfa]}).user.id
-    assert_equal :mfa_not_satisfied, match(email: user.email, raw_info: {amr: %w[pwd]}).error
-    assert_equal :mfa_not_satisfied, match(email: user.email).error
   end
 end

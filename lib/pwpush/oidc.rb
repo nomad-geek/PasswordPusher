@@ -29,8 +29,20 @@ module Pwpush
         !ENV.key?("PWP_PUBLIC_GATEWAY")
     end
 
+    # enforce hides the form too; admins open it with ?password=1.
     def hide_password_form?
-      enabled? && boolean(setting(:hide_password_form))
+      enabled? && (boolean(setting(:hide_password_form)) || boolean(setting(:enforce)))
+    end
+
+    # Password sign-in is refused for everyone except admins.
+    def enforce?
+      enabled? && boolean(setting(:enforce))
+    end
+
+    # Every OpenID Connect sign-in needs `mfa` in the ID token's `amr` claim.
+    # Admins and users with local two-factor need it regardless.
+    def require_idp_mfa?
+      boolean(setting(:require_idp_mfa))
     end
 
     def button_label
@@ -80,8 +92,12 @@ module Pwpush
         problems << "PWP__OIDC__CLIENT_SECRET (or PWP__OIDC__CLIENT_SECRET_FILE) is not set"
       end
 
-      unless absolute_http_url?(redirect_uri)
-        problems << "PWP__OIDC__REDIRECT_URI or PWP__OVERRIDE_BASE_URL must be set to an absolute http(s) URL"
+      if local_environment?
+        unless absolute_http_url?(redirect_uri)
+          problems << "PWP__OIDC__REDIRECT_URI or PWP__OVERRIDE_BASE_URL must be set to an absolute http(s) URL"
+        end
+      elsif !https_url?(redirect_uri)
+        problems << "PWP__OIDC__REDIRECT_URI or PWP__OVERRIDE_BASE_URL must be set to an https URL"
       end
 
       return true if problems.empty?
@@ -107,6 +123,11 @@ module Pwpush
           redirect_uri: redirect_uri
         }
       }
+    end
+
+    # Plain http redirect URIs are allowed only here.
+    def local_environment?
+      Rails.env.development? || Rails.env.test?
     end
 
     def setting(key)

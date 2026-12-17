@@ -13,3 +13,5 @@ oidc:
   redirect_uri: "http://www.example.com/users/auth/openid_connect/callback"
   button_label: "Sign in with Example SSO"
   hide_password_form: false
+  enforce: false
+  require_idp_mfa: false

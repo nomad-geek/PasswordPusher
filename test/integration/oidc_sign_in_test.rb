@@ -185,6 +185,7 @@ class OidcSignInTest < ActionDispatch::IntegrationTest
     end
 
     test "signs in the existing admin by verified email" do
+      Settings.disable_signups = true
       admin = users(:mr_admin)
 
       assert_no_difference("User.count") do
@@ -222,6 +223,7 @@ class OidcSignInTest < ActionDispatch::IntegrationTest
     end
 
     test "a refused sign-in clears a half-finished password and two-factor sign-in" do
+      Settings.disable_signups = true
       user = users(:one)
       user.update_column(:otp_required_for_login, true)
       post user_session_path, params: {user: {email: user.email, password: "password12345"}}
@@ -230,6 +232,45 @@ class OidcSignInTest < ActionDispatch::IntegrationTest
       mock_sign_in(auth_for(email: user.email, amr: %w[pwd]))
 
       assert_refused "This account requires two-factor authentication at your identity provider."
+    end
+
+    test "refuses an existing account whose email is unconfirmed while signups are open" do
+      Settings.disable_signups = false
+
+      # Confirmable is not loaded in test, so no account counts as confirmed.
+      mock_sign_in(auth_for(email: users(:one).email))
+
+      assert_refused "Single sign-on failed. Please try again."
+    end
+
+    test "enforce hides the password form and refuses password sign-in except for admins" do
+      Settings.oidc.enforce = true
+
+      get new_user_session_path
+      assert_select "input[name='user[password]']", count: 0
+
+      user = users(:one)
+      post user_session_path, params: {user: {email: user.email, password: "password12345"}}
+      assert_redirected_to new_user_session_path
+      assert_equal "Sign in with single sign-on.", flash[:alert]
+      assert_nil signed_in_user_id
+
+      post user_session_path, params: {user: {email: "nobody@example.com", password: "password12345"}}
+      assert_equal "Sign in with single sign-on.", flash[:alert]
+
+      admin = users(:mr_admin)
+      admin.update_column(:encrypted_password, Devise::Encryptor.digest(User, "password12345"))
+      get new_user_session_path, params: {password: 1}
+      assert_select "input[name='user[password]']"
+      post user_session_path, params: {user: {email: admin.email, password: "password12345"}}
+      assert_equal admin.id, signed_in_user_id
+    end
+
+    test "the callback parameters are filtered from logs" do
+      filter = ActiveSupport::ParameterFilter.new(Rails.application.config.filter_parameters)
+      params = {"code" => "abc", "state" => "xyz", "id_token" => "t", "access_token" => "t", "refresh_token" => "t"}
+
+      assert_equal params.keys.index_with("[FILTERED]"), filter.filter(params)
     end
 
     test "the callback is gone once logins are disabled" do
@@ -258,7 +299,7 @@ class OidcSignInTest < ActionDispatch::IntegrationTest
 
       output, status = Open3.capture2e(env, "bin/rails", "test", __FILE__, chdir: Rails.root.to_s)
       assert status.success?, output
-      assert_match(/18 runs, \d+ assertions, 0 failures, 0 errors, 0 skips/, output)
+      assert_match(/21 runs, \d+ assertions, 0 failures, 0 errors, 0 skips/, output)
     end
   end
 end

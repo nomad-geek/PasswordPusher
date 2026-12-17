@@ -46,6 +46,23 @@ class Pwpush::OidcTest < ActiveSupport::TestCase
     assert Pwpush::Oidc.hide_password_form?
   end
 
+  test "enforce? needs OpenID Connect enabled and hides the password form" do
+    Settings.oidc.enforce = true
+    assert_not Pwpush::Oidc.enforce?
+    assert_not Pwpush::Oidc.hide_password_form?
+
+    Settings.oidc.enabled = true
+    assert Pwpush::Oidc.enforce?
+    assert Pwpush::Oidc.hide_password_form?
+  end
+
+  test "require_idp_mfa? follows the setting and is off by default" do
+    assert_not Pwpush::Oidc.require_idp_mfa?
+
+    Settings.oidc.require_idp_mfa = "true"
+    assert Pwpush::Oidc.require_idp_mfa?
+  end
+
   test "button_label falls back to the default when blank" do
     assert_equal "Sign in with Example SSO", Pwpush::Oidc.button_label
 
@@ -94,6 +111,18 @@ class Pwpush::OidcTest < ActiveSupport::TestCase
     assert_includes error.message, "PWP__OIDC__CLIENT_ID"
     assert_includes error.message, "PWP__OIDC__REDIRECT_URI"
     assert_not_includes error.message, "test-secret-not-real"
+  end
+
+  test "validate! requires an https redirect URI outside development and test" do
+    production = ActiveSupport::EnvironmentInquirer.new("production")
+
+    Rails.stub(:env, production) do
+      error = assert_raises(Pwpush::Oidc::ConfigurationError) { Pwpush::Oidc.validate! }
+      assert_includes error.message, "PWP__OIDC__REDIRECT_URI"
+
+      Settings.oidc.redirect_uri = "https://pwpush.example.com/users/auth/openid_connect/callback"
+      assert Pwpush::Oidc.validate!
+    end
   end
 
   test "validate! rejects a blank issuer and a missing secret" do

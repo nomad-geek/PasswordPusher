@@ -22,8 +22,10 @@ class Users::OmniauthCallbacksController < Devise::OmniauthCallbacksController
   end
 
   def failure
-    # The failure reason only; never the auth hash, which holds tokens.
-    Rails.logger.warn("OpenID Connect sign-in failed: #{failed_strategy&.name} #{failure_message}")
+    # The failure type only: never the auth hash, which holds tokens, nor the
+    # provider's error_description, which arrives in the callback URL.
+    type = Pwpush::Oidc::SanitizingLogger.failure_type(request.env["omniauth.error.type"])
+    Rails.logger.warn("OpenID Connect sign-in failed: #{type}")
     redirect_to new_user_session_path, alert: _("Single sign-on failed. Please try again.")
   end
 
@@ -35,9 +37,9 @@ class Users::OmniauthCallbacksController < Devise::OmniauthCallbacksController
 
   def refusal_message(error)
     case error
-    when :unknown_account, :signup_rejected
+    when :unknown_account, :signup_rejected, :first_run_pending
       _("There is no account for that email address.")
-    when :email_missing, :email_unverified
+    when :email_missing, :email_invalid, :email_unverified
       _("Your identity provider did not supply a verified email address.")
     when :mfa_not_satisfied
       _("This account requires two-factor authentication at your identity provider.")

@@ -5,9 +5,16 @@ module Pwpush
     # Finds (or, when signups are allowed, creates) the account for an
     # OpenID Connect sign-in. Accounts match on the provider's verified email.
     # The admin flag is never set or changed here.
+    #
+    # An existing account is linked only when signups are disabled (accounts
+    # exist only because an admin or the owner made them) or when the account
+    # confirmed its email address. Otherwise anyone who registered an address
+    # they do not own could be signed in by its real owner's provider, or the
+    # other way round.
     module AccountMatcher
-      # error is nil on success, else one of :email_missing, :email_unverified,
-      # :unknown_account, :signup_rejected, :mfa_not_satisfied.
+      # error is nil on success, else one of :email_missing, :email_invalid,
+      # :email_unverified, :unknown_account, :first_run_pending,
+      # :signup_rejected, :account_unconfirmed, :mfa_not_satisfied.
       Result = Data.define(:user, :error)
 
       VERIFIED_VALUES = [true, "true"].freeze
@@ -19,25 +26,46 @@ module Pwpush
         info = auth&.info || {}
         raw = auth&.extra&.raw_info || {}
 
-        email = info["email"].to_s.strip.downcase
-        return Result.new(user: nil, error: :email_missing) if email.empty?
-        return Result.new(user: nil, error: :email_unverified) unless email_verified?(info, raw)
+        email = info["email"].to_s.strip
+        return refuse(:email_missing) if email.empty?
+        # Refused, never folded: lookalike characters must not reach an account.
+        return refuse(:email_invalid) unless email.ascii_only?
+        return refuse(:email_unverified) unless email_verified?(info, raw)
 
+        email = email.downcase
+        mfa = mfa_reported?(raw)
         user = User.find_for_authentication(email: email)
+
         if user.nil?
-          return Result.new(user: nil, error: :unknown_account) if Settings.disable_signups
+          return refuse(:unknown_account) if Settings.disable_signups
+          # The first account is the admin, made through the first-run page.
+          return refuse(:first_run_pending) if FirstRunBootCode.needed?
+          return refuse(:mfa_not_satisfied) if Pwpush::Oidc.require_idp_mfa? && !mfa
 
           user = User.new(email: email, password: Devise.friendly_token(32))
           # The provider has verified the address.
           user.skip_confirmation! if user.respond_to?(:skip_confirmation!)
-          return Result.new(user: nil, error: :signup_rejected) unless user.save
+          return refuse(:signup_rejected) unless user.save
+
+          return Result.new(user: user, error: nil)
         end
 
-        if user.otp_required_for_login? && !mfa_reported?(raw)
-          return Result.new(user: nil, error: :mfa_not_satisfied)
-        end
+        return refuse(:account_unconfirmed) unless Settings.disable_signups || confirmed_email?(user)
+        return refuse(:mfa_not_satisfied) if mfa_required?(user) && !mfa
 
         Result.new(user: user, error: nil)
+      end
+
+      def refuse(error)
+        Result.new(user: nil, error: error)
+      end
+
+      def confirmed_email?(user)
+        user.class.devise_modules.include?(:confirmable) && user.confirmed_at.present?
+      end
+
+      def mfa_required?(user)
+        user.admin? || user.otp_required_for_login? || Pwpush::Oidc.require_idp_mfa?
       end
 
       # A missing email_verified claim counts as unverified.
